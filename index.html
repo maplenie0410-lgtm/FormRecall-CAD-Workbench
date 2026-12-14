@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FormRecall · 离线建模</title>
+<style>
+*{box-sizing:border-box}body{margin:5vw;background:#edf2f5;color:#152f40;font:16px system-ui}
+header,main{max-width:1024px;margin:auto}header{letter-spacing:2px;font-weight:600;padding:20px 0}
+main{display:grid;grid-template-columns:300px 1fr;background:white;border-radius:22px;overflow:hidden}
+form{padding:28px}label,output{display:block;margin:18px 0;color:#436375;font-size:14px}
+input,select,button{accent-color:#137769;width:100%;padding:10px;margin-top:6px;border:1px solid #ccd7de;border-radius:8px;background:white;font:inherit}
+button{background:#086e63;color:white;border:none;cursor:pointer}button:disabled{opacity:.45}
+section{background-color:#112838;background-image:radial-gradient(#345365 1px, transparent 1px);background-size:18px 18px;display:grid;place-items:center}
+svg{width:100%}[hidden]{display:none}@media(max-width:700px){main{grid-template-columns:1fr}section{grid-row:1}}
+</style>
+<header>FORMRECALL　/　CAD WORKBENCH</header>
+<main><form>
+<h2>参数化建模</h2>
+<label>截面<select id="shape"><option value="rect">矩形</option><option value="circle">圆形</option></select></label>
+<label><span id="dimension">宽度</span> (mm)<input id="w" type="number" min=".01" max="10000" step="any" value="80" required></label>
+<label id="row">长度 (mm)<input id="h" type="number" min=".01" max="10000" step="any" value="50" required></label>
+<label>拉伸高度 (mm)<input id="d" type="number" min=".01" max="10000" step="any" value="25" required></label>
+<label>旋转角度<input id="angle" type="range" min="0" max="360" value="32"></label>
+<output></output><button>导出 STL ↓</button></form>
+<section><svg viewBox="-250 -230 500 460" aria-label="模型预览"></svg></section></main>
+<script src="mesh.js"></script>
+<script>
+const el = id => document.getElementById(id);
+const form = document.querySelector('form'), view = document.querySelector('svg');
+let mesh;
+function render(){
+  const shape = el('shape').value, circle = shape === 'circle';
+  el('row').hidden = el('h').disabled = circle;
+  el('dimension').textContent = circle ? '直径' : '宽度';
+  view.replaceChildren();
+  mesh = null;
+  const valid = form.checkValidity();
+  form.querySelector('button').disabled = !valid;
+  const info = form.querySelector('output');
+  if (!valid) {info.textContent = '请输入 0.01 至 10000 mm 的尺寸';return;}
+  const depth = +el('d').value;
+  mesh = solidMesh(shape,+el('w').value,+el('h').value,depth);
+  const a = +el('angle').value*Math.PI/180, s = Math.sin(a), c = Math.cos(a);
+  const scale = 320/mesh.size;
+  const project = ([x,y,z]) => [scale*(x*c-y*s), scale*((x*s+y*c)*.5-(z-depth/2)*Math.sqrt(.75))];
+  for (const {face,shade} of mesh.surfaces){
+    const points = face.map(project);
+    const [[x,y],[u,v],[p,q]] = points;
+    if ((u-x)*(q-y)-(v-y)*(p-x)<=0) continue;
+    const polygon = document.createElementNS(view.namespaceURI,'polygon');
+    polygon.setAttribute('points',points.join(' '));
+    polygon.setAttribute('fill',shade);
+    polygon.setAttribute('stroke',circle ? shade : '#cefff6');
+    view.append(polygon);
+  }
+  info.textContent = mesh.triangles.length+' 个三角面 · 本地生成';
+}
+form.oninput = render;
+form.onsubmit = event => {
+  event.preventDefault();
+  if (!mesh) return;
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([stlMesh(mesh)],{type:'model/stl'}));
+  link.download = el('shape').value+'.stl';
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+};
+render();
+</script>
+</html>
